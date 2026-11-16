@@ -1,0 +1,32 @@
+# .NET / Visual Studio / Rider
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+TestResults/
+
+# Veritabanı (Yerel SQLite dosyaları)
+*.db
+*.db-shm
+*.db-wal
+
+# Frontend (Node / Vite / Build)
+node_modules/
+frontend/node_modules/
+dist/
+frontend/dist/
+.vite/
+*.tsbuildinfo
+
+# Ortam değişkenleri ve gizli ayarlar
+.env
+.env.local
+.env.*.local
+appsettings.Production.json
+
+# Loglar ve sistem dosyaları
+*.log
+.DS_Store
+Thumbs.db

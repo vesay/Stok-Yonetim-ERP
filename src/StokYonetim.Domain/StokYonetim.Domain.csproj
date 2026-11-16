@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>StokYonetim.Domain</RootNamespace>
+  </PropertyGroup>
+</Project>
