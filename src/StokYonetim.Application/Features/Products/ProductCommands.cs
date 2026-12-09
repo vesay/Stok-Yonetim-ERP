@@ -85,7 +85,8 @@ internal sealed class UpdateProductValidator : AbstractValidator<UpdateProductCo
     }
 }
 
-internal sealed class UpdateProductHandler(IProductRepository products, ICategoryRepository categories)
+internal sealed class UpdateProductHandler(
+    IProductRepository products, ICategoryRepository categories, IStockBalanceRepository balances)
     : ICommandHandler<UpdateProductCommand>
 {
     public async Task<Unit> Handle(UpdateProductCommand command, CancellationToken cancellationToken)
@@ -100,8 +101,15 @@ internal sealed class UpdateProductHandler(IProductRepository products, ICategor
             await products.BarcodeExistsAsync(command.Barcode.Trim(), product.Id, cancellationToken))
             throw new ConflictException($"'{command.Barcode.Trim()}' barkodu başka bir ürün tarafından kullanılıyor.");
 
+        var previousMinimum = product.MinimumStockLevel;
         product.Update(command.Name, command.Description, command.Barcode, command.CategoryId,
             command.Unit, command.VatRate, command.MinimumStockLevel);
+
+        // Kritik seviye yükseltildiyse, artık kritik duruma düşen depolar için uyarı üret.
+        if (product.MinimumStockLevel != previousMinimum)
+            foreach (var balance in await balances.GetByProductAsync(product.Id, cancellationToken))
+                balance.ReevaluateMinimumLevel(previousMinimum, product.MinimumStockLevel);
+
         return Unit.Value;
     }
 }

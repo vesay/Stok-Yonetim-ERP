@@ -31,4 +31,10 @@ public sealed class OutboxOptions
 
     /// <summary>Arka plan işleyicisi çalışsın mı? (Testlerde kapatılabilir.)</summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>Başarıyla işlenmiş mesajların kaç gün saklanacağı. Daha eskiler silinir.</summary>
+    public int RetentionDays { get; set; } = 7;
+
+    /// <summary>Temizlik işleminin çalışma aralığı (dakika).</summary>
+    public int CleanupIntervalMinutes { get; set; } = 60;
 }

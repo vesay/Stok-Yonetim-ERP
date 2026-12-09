@@ -34,6 +34,9 @@ internal sealed class CreateStockDocumentValidator : AbstractValidator<CreateSto
             .When(x => x.Type == StockDocumentType.Transfer && x.DestinationWarehouseId is not null)
             .WithMessage("Kaynak ve hedef depo aynı olamaz.");
         RuleFor(x => x.Description).MaximumLength(StockDocument.DescriptionMaxLength).WithName("Açıklama");
+        RuleFor(x => x.DocumentDate).Must(StockDocumentGuards.NotInFuture!)
+            .When(x => x.DocumentDate is not null)
+            .WithMessage("Fiş tarihi ileri bir tarih olamaz.");
 
         RuleForEach(x => x.Lines).ChildRules(line =>
         {
@@ -51,6 +54,7 @@ internal sealed class CreateStockDocumentHandler(
     IStockDocumentRepository documents,
     IWarehouseRepository warehouses,
     IProductRepository products,
+    IStockBalanceRepository balances,
     IDocumentNumberGenerator numberGenerator,
     TimeProvider timeProvider) : ICommandHandler<CreateStockDocumentCommand, Guid>
 {
@@ -72,8 +76,9 @@ internal sealed class CreateStockDocumentHandler(
         var document = StockDocument.Create(number, command.Type, command.WarehouseId,
             command.DestinationWarehouseId, documentDate, command.Description);
 
+        var snapshot = await StockDocumentGuards.CountSnapshotAsync(balances, document, lines.Select(l => l.ProductId), cancellationToken);
         foreach (var line in lines)
-            document.AddLine(line.ProductId, line.Quantity, line.UnitCost);
+            document.AddLine(line.ProductId, line.Quantity, line.UnitCost, snapshot.GetValueOrDefault(line.ProductId));
 
         documents.Add(document);
         return document.Id;
@@ -89,7 +94,8 @@ internal sealed class UpdateStockDocumentValidator : AbstractValidator<UpdateSto
     public UpdateStockDocumentValidator()
     {
         RuleFor(x => x.Id).NotEmpty();
-        RuleFor(x => x.DocumentDate).NotEmpty().WithName("Fiş tarihi");
+        RuleFor(x => x.DocumentDate).NotEmpty().WithName("Fiş tarihi")
+            .Must(d => StockDocumentGuards.NotInFuture(d)).WithMessage("Fiş tarihi ileri bir tarih olamaz.");
         RuleFor(x => x.Description).MaximumLength(StockDocument.DescriptionMaxLength).WithName("Açıklama");
     }
 }
@@ -121,7 +127,8 @@ internal sealed class AddStockDocumentLineValidator : AbstractValidator<AddStock
     }
 }
 
-internal sealed class AddStockDocumentLineHandler(IStockDocumentRepository documents, IProductRepository products)
+internal sealed class AddStockDocumentLineHandler(
+    IStockDocumentRepository documents, IProductRepository products, IStockBalanceRepository balances)
     : ICommandHandler<AddStockDocumentLineCommand, Guid>
 {
     public async Task<Guid> Handle(AddStockDocumentLineCommand command, CancellationToken cancellationToken)
@@ -131,13 +138,15 @@ internal sealed class AddStockDocumentLineHandler(IStockDocumentRepository docum
 
         await StockDocumentGuards.EnsureProductsExistAsync(products, [command.ProductId], cancellationToken);
 
-        return document.AddLine(command.ProductId, command.Quantity, command.UnitCost).Id;
+        var snapshot = await StockDocumentGuards.CountSnapshotAsync(balances, document, [command.ProductId], cancellationToken);
+        return document.AddLine(command.ProductId, command.Quantity, command.UnitCost,
+            snapshot.GetValueOrDefault(command.ProductId)).Id;
     }
 }
 
 public sealed record UpdateStockDocumentLineCommand(Guid DocumentId, Guid LineId, decimal Quantity, decimal? UnitCost) : ICommand;
 
-internal sealed class UpdateStockDocumentLineHandler(IStockDocumentRepository documents)
+internal sealed class UpdateStockDocumentLineHandler(IStockDocumentRepository documents, IStockBalanceRepository balances)
     : ICommandHandler<UpdateStockDocumentLineCommand>
 {
     public async Task<Unit> Handle(UpdateStockDocumentLineCommand command, CancellationToken cancellationToken)
@@ -145,7 +154,13 @@ internal sealed class UpdateStockDocumentLineHandler(IStockDocumentRepository do
         var document = await documents.GetByIdAsync(command.DocumentId, cancellationToken)
             ?? throw new NotFoundException("Stok fişi", command.DocumentId);
 
-        document.UpdateLine(command.LineId, command.Quantity, command.UnitCost);
+        // Sayım satırı güncellenirse yeni sayım kabul edilir; sistem miktarı da yeniden alınır.
+        var productId = document.Lines.FirstOrDefault(l => l.Id == command.LineId)?.ProductId;
+        var snapshot = productId is { } pid
+            ? await StockDocumentGuards.CountSnapshotAsync(balances, document, [pid], cancellationToken)
+            : new Dictionary<Guid, decimal?>();
+        document.UpdateLine(command.LineId, command.Quantity, command.UnitCost,
+            productId is { } id ? snapshot.GetValueOrDefault(id) : null);
         return Unit.Value;
     }
 }
@@ -248,6 +263,21 @@ internal sealed class CancelStockDocumentHandler(
 
 internal static class StockDocumentGuards
 {
+    /// <summary>Saat dilimi farklarını tolere etmek için UTC'ye göre bir gün ileriye kadar izin verilir.</summary>
+    public static bool NotInFuture(DateTime? date) => date is null || date.Value.Date <= DateTime.UtcNow.Date.AddDays(1);
+
+    /// <summary>Sayım fişleri için ürünlerin depodaki güncel (sayım anındaki) miktarlarını döndürür.</summary>
+    public static async Task<Dictionary<Guid, decimal?>> CountSnapshotAsync(
+        IStockBalanceRepository balances, StockDocument document, IEnumerable<Guid> productIds, CancellationToken cancellationToken)
+    {
+        var ids = productIds.Distinct().ToList();
+        if (document.Type != StockDocumentType.Count || ids.Count == 0)
+            return new Dictionary<Guid, decimal?>();
+
+        var existing = await balances.GetAsync(ids.Select(p => (p, document.WarehouseId)), cancellationToken);
+        return ids.ToDictionary(id => id, id => (decimal?)(existing.FirstOrDefault(b => b.ProductId == id)?.Quantity ?? 0m));
+    }
+
     public static async Task EnsureProductsExistAsync(
         IProductRepository products, IEnumerable<Guid> productIds, CancellationToken cancellationToken)
     {

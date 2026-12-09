@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Package,
@@ -15,37 +16,42 @@ import {
   X,
   Boxes,
   ExternalLink,
+  LogOut,
+  KeyRound,
+  UserCog,
 } from 'lucide-react';
-import {
-  healthApi,
-  stockAlertsApi,
-  getCurrentUserName,
-  setCurrentUserName,
-} from './services/api';
-import { ToastProvider, useToast } from './components/ToastContext';
-import { DashboardView, NavTab } from './components/DashboardView';
+import { healthApi, stockAlertsApi } from './services/api';
+import { ToastProvider } from './components/ToastContext';
+import { AuthProvider, useAuth } from './auth/AuthContext';
+import { LoginView } from './components/auth/LoginView';
+import { ChangePasswordForm } from './components/auth/ChangePasswordForm';
+import { UsersView } from './components/UsersView';
+import { NavTab, ROUTES } from './routes';
+import { ROLE_META } from './types/api';
+import { DashboardView } from './components/DashboardView';
 import { ProductsView } from './components/ProductsView';
 import { CategoriesView } from './components/CategoriesView';
 import { WarehousesView } from './components/WarehousesView';
-import { StockDocumentsView } from './components/StockDocumentsView';
+import { StockDocumentsView } from './components/documents/StockDocumentsView';
 import { StockBalancesView } from './components/StockBalancesView';
 import { StockMovementsView } from './components/StockMovementsView';
 import { StockAlertsView } from './components/StockAlertsView';
 
 const ErpShell: React.FC = () => {
-  const { showSuccess } = useToast();
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const { user, logout, can } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const activeTab: NavTab =
+    (Object.keys(ROUTES) as NavTab[]).find((t) => t !== 'dashboard' && location.pathname.startsWith(ROUTES[t].path)) ??
+    'dashboard';
+  const setActiveTab = useCallback((tab: NavTab) => navigate(ROUTES[tab].path), [navigate]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   // Theme state
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     return localStorage.getItem('stok_yonetim_theme') === 'dark';
   });
-
-  // Current User (X-User-Name header)
-  const [userName, setUserName] = useState<string>(() => getCurrentUserName());
-  const [editingUser, setEditingUser] = useState(false);
-  const [tempUser, setTempUser] = useState(userName);
 
   // Live API Health & Open Alerts Count
   const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
@@ -67,8 +73,7 @@ const ErpShell: React.FC = () => {
     setApiHealthy(ok);
     if (ok) {
       try {
-        const alerts = await stockAlertsApi.getAll(true);
-        setOpenAlertCount(alerts.length);
+        setOpenAlertCount(await stockAlertsApi.countOpen());
       } catch {
         // ignore
       }
@@ -77,21 +82,9 @@ const ErpShell: React.FC = () => {
 
   useEffect(() => {
     checkSystemStatus();
-    const timer = setInterval(checkSystemStatus, 8000);
+    const timer = setInterval(checkSystemStatus, 30000);
     return () => clearInterval(timer);
   }, [checkSystemStatus]);
-
-  const handleSaveUser = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = tempUser.trim() || 'admin';
-    setCurrentUserName(cleaned);
-    setUserName(cleaned);
-    setEditingUser(false);
-    showSuccess(
-      'Aktif Operatör Güncellendi',
-      `Bundan sonraki işlemlerde X-User-Name başlığı '${cleaned}' olarak gönderilecek.`
-    );
-  };
 
   const navGroups: {
     title: string;
@@ -153,6 +146,14 @@ const ErpShell: React.FC = () => {
         },
       ],
     },
+    ...(can('admin')
+      ? [
+          {
+            title: 'YÖNETİM',
+            items: [{ id: 'admin' as NavTab, label: 'Kullanıcılar & Sistem', icon: <UserCog className="w-4 h-4" /> }],
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -267,7 +268,7 @@ const ErpShell: React.FC = () => {
             <div className="mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] text-slate-400">
               <span>.NET 8 CQRS + DDD</span>
               <a
-                href="http://localhost:5080/swagger"
+                href="/swagger"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
@@ -296,39 +297,28 @@ const ErpShell: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2.5">
-            {/* Aktif Kullanıcı (X-User-Name Header) */}
-            {editingUser ? (
-              <form onSubmit={handleSaveUser} className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={tempUser}
-                  onChange={(e) => setTempUser(e.target.value)}
-                  maxLength={40}
-                  placeholder="Kullanıcı adı..."
-                  className="px-2.5 py-1 rounded-lg text-xs bg-slate-100 dark:bg-slate-800 border border-indigo-400 focus:outline-none"
-                  autoFocus
-                />
-                <button
-                  type="submit"
-                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-600 text-white"
-                >
-                  Kaydet
-                </button>
-              </form>
-            ) : (
-              <button
-                onClick={() => {
-                  setTempUser(userName);
-                  setEditingUser(true);
-                }}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
-                title="Audit kayıtlarında (CreatedBy / UpdatedBy / AcknowledgedBy) kullanılacak X-User-Name başlığını değiştirin"
-              >
-                <User className="w-3.5 h-3.5 text-indigo-500" />
-                <span>Operatör:</span>
-                <strong className="font-mono">{userName}</strong>
-              </button>
-            )}
+            {/* Oturumdaki kullanıcı */}
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs bg-slate-100 dark:bg-slate-800">
+              <User className="w-3.5 h-3.5 text-indigo-500" />
+              <strong>{user?.fullName}</strong>
+              <span className="text-slate-500">({user ? ROLE_META[user.role].label : ''})</span>
+            </div>
+            <button
+              onClick={() => setPasswordOpen(true)}
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+              title="Şifre Değiştir"
+              aria-label="Şifre değiştir"
+            >
+              <KeyRound className="w-4 h-4" />
+            </button>
+            <button
+              onClick={logout}
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+              title="Çıkış Yap"
+              aria-label="Çıkış yap"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
 
             {/* Kritik Stok Uyarı Zili */}
             <button
@@ -361,34 +351,61 @@ const ErpShell: React.FC = () => {
 
         {/* Sayfa İçeriği */}
         <main className="flex-1 p-4 sm:p-6 max-w-[1600px] w-full mx-auto">
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              onNavigate={setActiveTab}
-              onAlertsChanged={checkSystemStatus}
-            />
-          )}
-          {activeTab === 'products' && <ProductsView />}
-          {activeTab === 'categories' && <CategoriesView />}
-          {activeTab === 'warehouses' && <WarehousesView />}
-          {activeTab === 'documents' && (
-            <StockDocumentsView onStockChanged={checkSystemStatus} />
-          )}
-          {activeTab === 'balances' && <StockBalancesView />}
-          {activeTab === 'movements' && <StockMovementsView />}
-          {activeTab === 'alerts' && (
-            <StockAlertsView onAlertsChanged={checkSystemStatus} />
-          )}
+          <Routes>
+            <Route path={ROUTES.dashboard.path} element={<DashboardView onNavigate={setActiveTab} onAlertsChanged={checkSystemStatus} />} />
+            <Route path={ROUTES.products.path} element={<ProductsView />} />
+            <Route path={ROUTES.categories.path} element={<CategoriesView />} />
+            <Route path={ROUTES.warehouses.path} element={<WarehousesView />} />
+            <Route path={ROUTES.documents.path} element={<StockDocumentsView onStockChanged={checkSystemStatus} />} />
+            <Route path={ROUTES.balances.path} element={<StockBalancesView />} />
+            <Route path={ROUTES.movements.path} element={<StockMovementsView />} />
+            <Route path={ROUTES.alerts.path} element={<StockAlertsView onAlertsChanged={checkSystemStatus} />} />
+            {can('admin') && <Route path={ROUTES.admin.path} element={<UsersView />} />}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
         </main>
       </div>
+
+      {passwordOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6">
+            <ChangePasswordForm onDone={() => setPasswordOpen(false)} />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
+/** Oturum durumuna göre giriş, zorunlu şifre değişikliği veya uygulama kabuğunu gösterir. */
+const AuthGate: React.FC = () => {
+  const { user, initializing } = useAuth();
+
+  if (initializing) {
+    return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Oturum kontrol ediliyor...</div>;
+  }
+  if (!user) return <LoginView />;
+  if (user.mustChangePassword) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-100 dark:bg-slate-950 p-4">
+        <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-7">
+          <ChangePasswordForm forced />
+        </div>
+      </div>
+    );
+  }
+  return <ErpShell />;
+};
+
 export const App: React.FC = () => {
   return (
-    <ToastProvider>
-      <ErpShell />
-    </ToastProvider>
+    <BrowserRouter>
+      <ToastProvider>
+        <AuthProvider>
+          <AuthGate />
+        </AuthProvider>
+      </ToastProvider>
+    </BrowserRouter>
   );
 };
 

@@ -34,9 +34,11 @@ import {
   calculatePriceWithVat,
 } from '../utils/formatters';
 import { useToast } from './ToastContext';
+import { useAuth } from '../auth/AuthContext';
 
 export const ProductsView: React.FC = () => {
   const { showSuccess, showError } = useToast();
+  const { can } = useAuth();
 
   // Filter & Pagination state
   const [products, setProducts] = useState<ProductListItemDto[]>([]);
@@ -229,6 +231,7 @@ export const ProductsView: React.FC = () => {
           </p>
         </div>
 
+        {can('edit') && (
         <button
           onClick={openCreateModal}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-colors"
@@ -236,6 +239,7 @@ export const ProductsView: React.FC = () => {
           <Plus className="w-4 h-4" />
           Yeni Ürün Kartı
         </button>
+        )}
       </div>
 
       {/* Filtreler ve Tablo */}
@@ -372,6 +376,7 @@ export const ProductsView: React.FC = () => {
                         >
                           <Eye className="w-4 h-4" />
                         </button>
+                        {can('edit') && (
                         <button
                           onClick={() => openEditModal(p)}
                           className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
@@ -379,6 +384,8 @@ export const ProductsView: React.FC = () => {
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
+                        )}
+                        {can('approve') && (
                         <button
                           onClick={() => handleToggleActive(p)}
                           className={`p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 ${
@@ -388,6 +395,8 @@ export const ProductsView: React.FC = () => {
                         >
                           <Power className="w-4 h-4" />
                         </button>
+                        )}
+                        {can('approve') && (
                         <button
                           onClick={() => handleDelete(p)}
                           className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-400"
@@ -395,6 +404,7 @@ export const ProductsView: React.FC = () => {
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
+                        )}
                       </div>
                     </td>
                   </tr>

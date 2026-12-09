@@ -261,6 +261,8 @@ export interface StockDocumentLineDto {
   quantity: number;
   unitCost: number | null;
   lineTotal: number | null;
+  /** Sayım fişlerinde: sayımın girildiği andaki sistem miktarı. */
+  systemQuantity: number | null;
 }
 
 export interface StockDocumentDto {
@@ -332,10 +334,14 @@ export interface StockBalanceDto {
   lastMovementAtUtc: string | null;
 }
 
+/** Items sayfalıdır; toplamlar filtreye uyan tüm satırları kapsar. */
 export interface StockBalanceReportDto {
   items: StockBalanceDto[];
   totalQuantity: number;
   totalValue: number;
+  page: number;
+  pageSize: number;
+  totalCount: number;
 }
 
 export interface GetStockBalancesParams {
@@ -344,11 +350,33 @@ export interface GetStockBalancesParams {
   categoryId?: string;
   onlyInStock?: boolean;
   onlyBelowMinimum?: boolean;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface WarehouseStockSummaryDto {
+  warehouseId: string;
+  code: string;
+  name: string;
+  productCount: number;
+  totalQuantity: number;
+  totalValue: number;
+}
+
+export interface StockSummaryDto {
+  totalQuantity: number;
+  totalValue: number;
+  balanceCount: number;
+  belowMinimumCount: number;
+  warehouses: WarehouseStockSummaryDto[];
 }
 
 export interface StockMovementDto {
   id: string;
   occurredAtUtc: string;
+  /** Fişin belge tarihi; tarih filtreleri buna göre çalışır. */
+  documentDate: string;
   stockDocumentId: string;
   documentNumber: string;
   documentType: StockDocumentType;
@@ -393,4 +421,70 @@ export interface StockAlertDto {
   isAcknowledged: boolean;
   acknowledgedAtUtc: string | null;
   acknowledgedBy: string | null;
+}
+
+// ==========================================
+// Kimlik doğrulama ve kullanıcılar (/api/auth, /api/users)
+// ==========================================
+
+export type UserRole = 'Viewer' | 'Operator' | 'Manager' | 'Admin';
+
+export const ROLE_META: Record<UserRole, { label: string; level: number; description: string }> = {
+  Viewer: { label: 'Görüntüleyici', level: 1, description: 'Yalnızca görüntüleme' },
+  Operator: { label: 'Operatör', level: 2, description: 'Taslak fiş ve kart oluşturma/düzenleme' },
+  Manager: { label: 'Yönetici', level: 3, description: 'Fiş onay/iptal, silme ve pasife alma' },
+  Admin: { label: 'Sistem Yöneticisi', level: 4, description: 'Kullanıcı ve sistem yönetimi' },
+};
+
+export interface UserDto {
+  id: string;
+  userName: string;
+  fullName: string;
+  role: UserRole;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  lastLoginAtUtc: string | null;
+  createdAtUtc: string;
+}
+
+export interface LoginResult {
+  token: string;
+  expiresAtUtc: string;
+  user: UserDto;
+}
+
+export interface CreateUserRequest {
+  userName: string;
+  fullName: string;
+  role: UserRole;
+  password: string;
+}
+
+export interface UpdateUserRequest {
+  fullName: string;
+  role: UserRole;
+  isActive: boolean;
+}
+
+// ==========================================
+// Sistem (/api/system)
+// ==========================================
+
+export interface BackupInfo {
+  fileName: string;
+  sizeBytes: number;
+  createdAtUtc: string;
+}
+
+export interface FailedOutboxMessageDto {
+  id: string;
+  type: string;
+  occurredOnUtc: string;
+  attempts: number;
+  error: string | null;
+}
+
+export interface HealthReport {
+  status: 'Healthy' | 'Degraded' | 'Unhealthy';
+  checks: Record<string, { status: string; description: string | null }>;
 }

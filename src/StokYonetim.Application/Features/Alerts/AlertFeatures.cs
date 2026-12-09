@@ -87,11 +87,12 @@ public sealed record StockAlertDto(
     DateTime? AcknowledgedAtUtc,
     string? AcknowledgedBy);
 
-public sealed record GetStockAlertsQuery(bool OnlyOpen = true) : IQuery<IReadOnlyList<StockAlertDto>>;
+public sealed record GetStockAlertsQuery(bool OnlyOpen = true, int Page = 1, int PageSize = 50)
+    : IQuery<PagedResult<StockAlertDto>>;
 
-internal sealed class GetStockAlertsHandler(IReadDbContext db) : IQueryHandler<GetStockAlertsQuery, IReadOnlyList<StockAlertDto>>
+internal sealed class GetStockAlertsHandler(IReadDbContext db) : IQueryHandler<GetStockAlertsQuery, PagedResult<StockAlertDto>>
 {
-    public async Task<IReadOnlyList<StockAlertDto>> Handle(GetStockAlertsQuery query, CancellationToken cancellationToken)
+    public async Task<PagedResult<StockAlertDto>> Handle(GetStockAlertsQuery query, CancellationToken cancellationToken)
     {
         var alerts = db.StockAlerts;
         if (query.OnlyOpen)
@@ -109,6 +110,6 @@ internal sealed class GetStockAlertsHandler(IReadDbContext db) : IQueryHandler<G
                 a.WarehouseId,
                 warehouses.Where(w => w.Id == a.WarehouseId).Select(w => w.Name).FirstOrDefault(),
                 a.Quantity, a.MinimumStockLevel, a.CreatedAtUtc, a.IsAcknowledged, a.AcknowledgedAtUtc, a.AcknowledgedBy))
-            .ToListAsync(cancellationToken);
+            .ToPagedResultAsync(query.Page, query.PageSize, cancellationToken);
     }
 }

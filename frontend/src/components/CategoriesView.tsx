@@ -16,9 +16,11 @@ import { categoriesApi } from '../services/api';
 import { CategoryDto } from '../types/api';
 import { formatDateTime } from '../utils/formatters';
 import { useToast } from './ToastContext';
+import { useAuth } from '../auth/AuthContext';
 
 export const CategoriesView: React.FC = () => {
   const { showSuccess, showError } = useToast();
+  const { can } = useAuth();
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [allCategories, setAllCategories] = useState<CategoryDto[]>([]);
   const [search, setSearch] = useState('');
@@ -152,6 +154,7 @@ export const CategoriesView: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                {can('edit') && (
                 <button
                   onClick={() => openCreateModal(cat.id)}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-indigo-500 transition-colors"
@@ -159,6 +162,8 @@ export const CategoriesView: React.FC = () => {
                 >
                   <Plus className="w-3.5 h-3.5 text-indigo-500" /> Alt Kategori
                 </button>
+                )}
+                {can('edit') && (
                 <button
                   onClick={() => openEditModal(cat)}
                   className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-indigo-600 transition-colors"
@@ -166,6 +171,8 @@ export const CategoriesView: React.FC = () => {
                 >
                   <Edit3 className="w-4 h-4" />
                 </button>
+                )}
+                {can('approve') && (
                 <button
                   onClick={() => handleDelete(cat)}
                   className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-rose-600 transition-colors"
@@ -173,6 +180,7 @@ export const CategoriesView: React.FC = () => {
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
+                )}
               </div>
             </div>
             {renderTreeNodes(cat.id, depth + 1)}
@@ -220,6 +228,7 @@ export const CategoriesView: React.FC = () => {
             </button>
           </div>
 
+          {can('edit') && (
           <button
             onClick={() => openCreateModal(null)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-colors"
@@ -227,6 +236,7 @@ export const CategoriesView: React.FC = () => {
             <Plus className="w-4 h-4" />
             Yeni Kategori
           </button>
+          )}
         </div>
       </div>
 
@@ -296,6 +306,7 @@ export const CategoriesView: React.FC = () => {
                     </td>
                     <td className="py-3 pl-3 text-right">
                       <div className="inline-flex items-center gap-1">
+                        {can('edit') && (
                         <button
                           onClick={() => openCreateModal(cat.id)}
                           className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400"
@@ -303,6 +314,8 @@ export const CategoriesView: React.FC = () => {
                         >
                           <Plus className="w-4 h-4" />
                         </button>
+                        )}
+                        {can('edit') && (
                         <button
                           onClick={() => openEditModal(cat)}
                           className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
@@ -310,6 +323,8 @@ export const CategoriesView: React.FC = () => {
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
+                        )}
+                        {can('approve') && (
                         <button
                           onClick={() => handleDelete(cat)}
                           className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-400"
@@ -317,6 +332,7 @@ export const CategoriesView: React.FC = () => {
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
+                        )}
                       </div>
                     </td>
                   </tr>

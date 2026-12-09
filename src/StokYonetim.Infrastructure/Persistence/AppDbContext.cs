@@ -1,3 +1,4 @@
+using StokYonetim.Domain.Users;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -23,6 +24,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<StockAlert> StockAlerts => Set<StockAlert>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+    public DbSet<DocumentSequence> DocumentSequences => Set<DocumentSequence>();
+    public DbSet<User> Users => Set<User>();
 
     // CQRS okuma tarafı: tüm sorgular değişiklik takibi olmadan çalışır.
     IQueryable<Category> IReadDbContext.Categories => Categories.AsNoTracking();
@@ -32,10 +35,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     IQueryable<StockBalance> IReadDbContext.StockBalances => StockBalances.AsNoTracking();
     IQueryable<StockMovement> IReadDbContext.StockMovements => StockMovements.AsNoTracking();
     IQueryable<StockAlert> IReadDbContext.StockAlerts => StockAlerts.AsNoTracking();
+    IQueryable<User> IReadDbContext.Users => Users.AsNoTracking();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+
+        modelBuilder.Entity<DocumentSequence>(b =>
+        {
+            b.ToTable("DocumentSequences");
+            b.HasKey(x => x.Key);
+            b.Property(x => x.Key).HasMaxLength(StockDocument.DocumentNumberMaxLength);
+        });
 
         foreach (var entityType in modelBuilder.Model.GetEntityTypes().Where(t => !t.IsOwned()))
         {

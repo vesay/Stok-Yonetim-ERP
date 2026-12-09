@@ -21,6 +21,7 @@ public static class InventoryErrors
     public const string WarehouseNotFound = "StockDocument.WarehouseNotFound";
     public const string WarehouseInactive = "StockDocument.WarehouseInactive";
     public const string InvalidDescription = "StockDocument.InvalidDescription";
+    public const string LaterMovementsExist = "StockDocument.LaterMovementsExist";
 
     public const string InsufficientStock = "Stock.InsufficientStock";
     public const string InvalidMovementQuantity = "Stock.InvalidMovementQuantity";

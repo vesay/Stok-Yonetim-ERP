@@ -8,11 +8,10 @@ import {
   ChevronRight,
   RotateCcw,
 } from 'lucide-react';
-import {
-  stockApi,
-  warehousesApi,
-  productsApi,
-} from '../services/api';
+import { Download } from 'lucide-react';
+import { stockApi, warehousesApi } from '../services/api';
+import { ProductPicker } from './common/ProductPicker';
+import { downloadCsv, fetchAllPages } from '../utils/csv';
 import {
   StockMovementDto,
   WarehouseDto,
@@ -20,6 +19,7 @@ import {
   DOCUMENT_TYPE_META,
 } from '../types/api';
 import {
+  formatDate,
   formatDateTime,
   formatCurrency,
   formatUnitCost,
@@ -31,9 +31,9 @@ export const StockMovementsView: React.FC = () => {
   const { showError } = useToast();
   const [movements, setMovements] = useState<StockMovementDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
-  const [products, setProducts] = useState<ProductListItemDto[]>([]);
-
-  const [productId, setProductId] = useState('');
+  const [product, setProduct] = useState<ProductListItemDto | null>(null);
+  const productId = product?.id ?? '';
+  const [exporting, setExporting] = useState(false);
   const [warehouseId, setWarehouseId] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -46,7 +46,7 @@ export const StockMovementsView: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [movRes, whRes, prodRes] = await Promise.all([
+      const [movRes, whRes] = await Promise.all([
         stockApi.getMovements({
           productId: productId || undefined,
           warehouseId: warehouseId || undefined,
@@ -56,13 +56,11 @@ export const StockMovementsView: React.FC = () => {
           pageSize,
         }),
         warehousesApi.getAll(true),
-        productsApi.getAll({ page: 1, pageSize: 200 }),
       ]);
       setMovements(movRes.items);
       setTotalCount(movRes.totalCount);
       setTotalPages(movRes.totalPages);
       setWarehouses(whRes);
-      setProducts(prodRes.items);
     } catch (err) {
       showError(err, 'Stok hareketleri yüklenemedi');
     } finally {
@@ -73,6 +71,36 @@ export const StockMovementsView: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  /** Filtreye uyan tüm hareketleri (tüm sayfalar) CSV olarak indirir. */
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const all = await fetchAllPages((p) =>
+        stockApi.getMovements({
+          productId: productId || undefined,
+          warehouseId: warehouseId || undefined,
+          from: fromDate || undefined,
+          to: toDate || undefined,
+          page: p,
+          pageSize: 200,
+        })
+      );
+      downloadCsv(
+        `envanter_defteri_${new Date().toISOString().slice(0, 10)}.csv`,
+        ['Fiş Tarihi', 'İşlem Zamanı', 'Fiş No', 'Fiş Türü', 'SKU', 'Ürün', 'Depo', 'Yön', 'Miktar', 'Birim Maliyet', 'Toplam Maliyet', 'Sonraki Bakiye', 'Sonraki Ort. Maliyet', 'Ters Kayıt'],
+        all.map((m) => [
+          formatDate(m.documentDate), formatDateTime(m.occurredAtUtc), m.documentNumber, DOCUMENT_TYPE_META[m.documentType].label,
+          m.sku, m.productName, m.warehouseCode, m.direction === 'In' ? 'GİRİŞ' : 'ÇIKIŞ', m.quantity, m.unitCost, m.totalCost,
+          m.balanceAfter, m.averageCostAfter, m.isReversal ? 'Evet' : 'Hayır',
+        ])
+      );
+    } catch (err) {
+      showError(err, 'CSV oluşturulamadı');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -88,33 +116,39 @@ export const StockMovementsView: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={loadData}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          Yenile
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={exportCsv}
+            disabled={exporting || totalCount === 0}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-800 disabled:opacity-40"
+          >
+            <Download className="w-4 h-4" /> {exporting ? 'Hazırlanıyor...' : 'CSV İndir'}
+          </button>
+          <button
+            onClick={loadData}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            Yenile
+          </button>
+        </div>
       </div>
 
       {/* Filtreler ve Tablo */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm p-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-5">
-          <select
-            value={productId}
-            onChange={(e) => {
-              setProductId(e.target.value);
+          <ProductPicker
+            className="lg:col-span-2"
+            value={product}
+            onChange={(p) => {
+              setProduct(p);
               setPage(1);
             }}
-            className="lg:col-span-2 px-3.5 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-          >
-            <option value="">Tüm Ürünler (Stok Kartı Seçin)</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                [{p.sku}] {p.name}
-              </option>
-            ))}
-          </select>
+            onlyActive={false}
+            allowClear
+            placeholder="Tüm ürünler (ara...)"
+            ariaLabel="Ürün filtresi"
+          />
 
           <select
             value={warehouseId}
@@ -164,7 +198,7 @@ export const StockMovementsView: React.FC = () => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <th className="py-3 pr-3">Tarih / Saat</th>
+                  <th className="py-3 pr-3" title="Üstte fiş (belge) tarihi, altta sisteme işlendiği an">Fiş Tarihi / İşlem</th>
                   <th className="py-3 px-3">Fiş No & Tür</th>
                   <th className="py-3 px-3">Ürün (SKU)</th>
                   <th className="py-3 px-3">Depo</th>
@@ -184,8 +218,9 @@ export const StockMovementsView: React.FC = () => {
                       key={m.id}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
                     >
-                      <td className="py-2.5 pr-3 text-xs text-slate-500 whitespace-nowrap">
-                        {formatDateTime(m.occurredAtUtc)}
+                      <td className="py-2.5 pr-3 text-xs whitespace-nowrap">
+                        <div className="font-semibold text-slate-700 dark:text-slate-200">{formatDate(m.documentDate)}</div>
+                        <div className="text-[10px] text-slate-400">{formatDateTime(m.occurredAtUtc)}</div>
                       </td>
                       <td className="py-2.5 px-3">
                         <div className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400">

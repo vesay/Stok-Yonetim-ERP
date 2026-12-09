@@ -30,3 +30,9 @@ appsettings.Production.json
 *.log
 .DS_Store
 Thumbs.db
+
+# Çalışma zamanı çıktıları
+logs/
+backups/
+src/StokYonetim.Api/wwwroot/
+coverage/

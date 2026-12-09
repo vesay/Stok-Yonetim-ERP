@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using StokYonetim.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using StokYonetim.Application.Abstractions.Messaging;
 using StokYonetim.Application.Common;
@@ -26,6 +28,7 @@ public sealed class StockDocumentsController(ISender sender) : ControllerBase
     /// <summary>Taslak fiş oluşturur (satırlarla birlikte veya boş).</summary>
     [HttpPost]
     [ProducesResponseType<IdResponse>(StatusCodes.Status201Created)]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> Create(CreateStockDocumentCommand command, CancellationToken ct)
     {
         var id = await sender.Send(command, ct);
@@ -34,6 +37,7 @@ public sealed class StockDocumentsController(ISender sender) : ControllerBase
 
     /// <summary>Taslak fişin tarih ve açıklamasını günceller.</summary>
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> Update(Guid id, UpdateStockDocumentRequest request, CancellationToken ct)
     {
         await sender.Send(new UpdateStockDocumentCommand(id, request.DocumentDate, request.Description), ct);
@@ -42,6 +46,7 @@ public sealed class StockDocumentsController(ISender sender) : ControllerBase
 
     [HttpPost("{id:guid}/lines")]
     [ProducesResponseType<IdResponse>(StatusCodes.Status201Created)]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> AddLine(Guid id, StockDocumentLineRequest request, CancellationToken ct)
     {
         var lineId = await sender.Send(new AddStockDocumentLineCommand(id, request.ProductId, request.Quantity, request.UnitCost), ct);
@@ -49,6 +54,7 @@ public sealed class StockDocumentsController(ISender sender) : ControllerBase
     }
 
     [HttpPut("{id:guid}/lines/{lineId:guid}")]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> UpdateLine(Guid id, Guid lineId, UpdateStockDocumentLineRequest request, CancellationToken ct)
     {
         await sender.Send(new UpdateStockDocumentLineCommand(id, lineId, request.Quantity, request.UnitCost), ct);
@@ -56,6 +62,7 @@ public sealed class StockDocumentsController(ISender sender) : ControllerBase
     }
 
     [HttpDelete("{id:guid}/lines/{lineId:guid}")]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> RemoveLine(Guid id, Guid lineId, CancellationToken ct)
     {
         await sender.Send(new RemoveStockDocumentLineCommand(id, lineId), ct);
@@ -64,6 +71,7 @@ public sealed class StockDocumentsController(ISender sender) : ControllerBase
 
     /// <summary>Fişi onaylar ve stok bakiyelerine yansıtır.</summary>
     [HttpPost("{id:guid}/approve")]
+    [Authorize(Policy = Policies.Approve)]
     public async Task<StockDocumentDto> Approve(Guid id, CancellationToken ct)
     {
         await sender.Send(new ApproveStockDocumentCommand(id), ct);
@@ -72,6 +80,7 @@ public sealed class StockDocumentsController(ISender sender) : ControllerBase
 
     /// <summary>Fişi iptal eder. Onaylı fişlerde stok hareketleri ters kayıtla geri alınır.</summary>
     [HttpPost("{id:guid}/cancel")]
+    [Authorize(Policy = Policies.Approve)]
     public async Task<StockDocumentDto> Cancel(Guid id, CancelStockDocumentRequest request, CancellationToken ct)
     {
         await sender.Send(new CancelStockDocumentCommand(id, request.Reason), ct);
@@ -95,6 +104,10 @@ public sealed class StockController(ISender sender) : ControllerBase
     public Task<StockBalanceReportDto> GetBalances([FromQuery] GetStockBalancesQuery query, CancellationToken ct) =>
         sender.Send(query, ct);
 
+    /// <summary>Toplam stok değeri, depo bazında özet ve kritik seviyedeki bakiye sayısı.</summary>
+    [HttpGet("summary")]
+    public Task<StockSummaryDto> GetSummary(CancellationToken ct) => sender.Send(new GetStockSummaryQuery(), ct);
+
     /// <summary>Stok hareketleri (stok kartı ekstresi).</summary>
     [HttpGet("movements")]
     public Task<PagedResult<StockMovementDto>> GetMovements([FromQuery] GetStockMovementsQuery query, CancellationToken ct) =>
@@ -108,11 +121,12 @@ public sealed class StockController(ISender sender) : ControllerBase
 public sealed class StockAlertsController(ISender sender) : ControllerBase
 {
     [HttpGet]
-    public Task<IReadOnlyList<StockAlertDto>> GetAll([FromQuery] bool onlyOpen = true, CancellationToken ct = default) =>
-        sender.Send(new GetStockAlertsQuery(onlyOpen), ct);
+    public Task<PagedResult<StockAlertDto>> GetAll([FromQuery] GetStockAlertsQuery query, CancellationToken ct) =>
+        sender.Send(query, ct);
 
     /// <summary>Uyarıyı görüldü olarak işaretler.</summary>
     [HttpPost("{id:guid}/acknowledge")]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> Acknowledge(Guid id, CancellationToken ct)
     {
         await sender.Send(new AcknowledgeStockAlertCommand(id), ct);

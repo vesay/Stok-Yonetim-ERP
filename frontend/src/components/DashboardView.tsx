@@ -24,7 +24,7 @@ import {
   seedDemoData,
 } from '../services/api';
 import {
-  StockBalanceReportDto,
+  StockSummaryDto,
   StockMovementDto,
   StockDocumentListItemDto,
   StockAlertDto,
@@ -40,16 +40,10 @@ import {
   formatUnitCost,
 } from '../utils/formatters';
 import { useToast } from './ToastContext';
+import { useAuth } from '../auth/AuthContext';
 
-export type NavTab =
-  | 'dashboard'
-  | 'products'
-  | 'categories'
-  | 'warehouses'
-  | 'documents'
-  | 'balances'
-  | 'movements'
-  | 'alerts';
+export type { NavTab } from '../routes';
+import type { NavTab } from '../routes';
 
 interface DashboardViewProps {
   onNavigate: (tab: NavTab) => void;
@@ -61,14 +55,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onAlertsChanged,
 }) => {
   const { showSuccess, showError } = useToast();
+  const { can } = useAuth();
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
 
-  const [balanceReport, setBalanceReport] = useState<StockBalanceReportDto>({
-    items: [],
+  const [summary, setSummary] = useState<StockSummaryDto>({
     totalQuantity: 0,
     totalValue: 0,
+    balanceCount: 0,
+    belowMinimumCount: 0,
+    warehouses: [],
   });
+  const [openAlertCount, setOpenAlertCount] = useState(0);
   const [productCount, setProductCount] = useState(0);
   const [categoryCount, setCategoryCount] = useState(0);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
@@ -90,24 +88,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         movementsRes,
         alertsRes,
       ] = await Promise.all([
-        stockApi.getBalances(),
+        stockApi.getSummary(),
         productsApi.getAll({ page: 1, pageSize: 1 }),
         categoriesApi.getAll(),
         warehousesApi.getAll(true),
         stockDocumentsApi.getAll({ page: 1, pageSize: 6 }),
         stockDocumentsApi.getAll({ status: 'Draft', page: 1, pageSize: 1 }),
         stockApi.getMovements({ page: 1, pageSize: 6 }),
-        stockAlertsApi.getAll(true),
+        stockAlertsApi.getAll(true, 1, 4),
       ]);
 
-      setBalanceReport(balancesRes);
+      setSummary(balancesRes);
       setProductCount(productsRes.totalCount);
       setCategoryCount(categoriesRes.length);
       setWarehouses(warehousesRes);
       setRecentDocs(docsRes.items);
       setDraftCount(draftsRes.totalCount);
       setRecentMovements(movementsRes.items);
-      setOpenAlerts(alertsRes);
+      setOpenAlerts(alertsRes.items);
+      setOpenAlertCount(alertsRes.totalCount);
     } catch (err) {
       showError(err, 'Dashboard verileri yüklenemedi');
     } finally {
@@ -150,21 +149,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   // Depo bazında envanter dağılımı hesaplama
+  // Depo bazında dağılım sunucuda hesaplanır (/api/stock/summary); burada yalnızca oran eklenir.
   const warehouseStats = warehouses.map((w) => {
-    const rows = balanceReport.items.filter((b) => b.warehouseId === w.id);
-    const totalVal = rows.reduce((sum, r) => sum + r.totalValue, 0);
-    const totalQty = rows.reduce((sum, r) => sum + r.quantity, 0);
-    const skuCount = rows.filter((r) => r.quantity > 0).length;
+    const row = summary.warehouses.find((s) => s.warehouseId === w.id);
+    const totalVal = row?.totalValue ?? 0;
     return {
       ...w,
       totalVal,
-      totalQty,
-      skuCount,
-      share: balanceReport.totalValue > 0 ? (totalVal / balanceReport.totalValue) * 100 : 0,
+      totalQty: row?.totalQuantity ?? 0,
+      skuCount: row?.productCount ?? 0,
+      share: summary.totalValue > 0 ? (totalVal / summary.totalValue) * 100 : 0,
     };
   });
 
-  const belowMinimumCount = balanceReport.items.filter((i) => i.isBelowMinimum).length;
+  const belowMinimumCount = summary.belowMinimumCount;
 
   return (
     <div className="space-y-6">
@@ -183,6 +181,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {can('approve') && (
           <button
             onClick={handleSeedDemo}
             disabled={seeding}
@@ -191,6 +190,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <Sparkles className={`w-4 h-4 ${seeding ? 'animate-spin' : ''}`} />
             {seeding ? 'Yükleniyor...' : 'Örnek Veri Yükle'}
           </button>
+          )}
 
           <button
             onClick={() => onNavigate('documents')}
@@ -227,10 +227,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold text-slate-900 dark:text-white font-mono">
-              {formatCurrency(balanceReport.totalValue)}
+              {formatCurrency(summary.totalValue)}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-              <span>Toplam Miktar: {formatQuantity(balanceReport.totalQuantity)}</span>
+              <span>Toplam Miktar: {formatQuantity(summary.totalQuantity)}</span>
               <span className="text-indigo-600 dark:text-indigo-400 font-medium group-hover:underline">
                 Bakiye Raporu →
               </span>
@@ -304,7 +304,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
             <div
               className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                openAlerts.length > 0 || belowMinimumCount > 0
+                openAlertCount > 0 || belowMinimumCount > 0
                   ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
               }`}
@@ -314,7 +314,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold text-slate-900 dark:text-white">
-              {openAlerts.length}{' '}
+              {openAlertCount}{' '}
               <span className="text-sm font-normal text-slate-500">Açık Uyarı</span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
@@ -333,7 +333,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2 text-rose-800 dark:text-rose-200 font-semibold text-sm">
               <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-              <span>Outbox Tarafından Üretilen Açık Kritik Stok Uyarıları ({openAlerts.length})</span>
+              <span>Outbox Tarafından Üretilen Açık Kritik Stok Uyarıları ({openAlertCount})</span>
             </div>
             <button
               onClick={() => onNavigate('alerts')}
@@ -365,6 +365,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     (Kritik Eşik: {formatQuantity(alert.minimumStockLevel)})
                   </p>
                 </div>
+                {can('edit') && (
                 <button
                   onClick={() => handleAcknowledgeAlert(alert.id)}
                   className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
@@ -372,6 +373,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   Görüldü
                 </button>
+                )}
               </div>
             ))}
           </div>

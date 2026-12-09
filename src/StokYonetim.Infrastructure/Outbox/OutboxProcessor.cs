@@ -56,6 +56,12 @@ public sealed class OutboxProcessor(
                 message.Error = ex.ToString()[..Math.Min(ex.ToString().Length, 2000)];
                 logger.LogError(ex, "Outbox mesajı işlenemedi: {MessageId} ({Type}), deneme {Attempts}",
                     message.Id, message.Type, message.Attempts);
+
+                if (message.Attempts >= settings.MaxAttempts)
+                    logger.LogCritical(
+                        "Outbox mesajı {MaxAttempts} denemede işlenemedi ve beklemeye alındı: {MessageId} ({Type}). " +
+                        "Sağlık kontrolü 'Degraded' döner; /api/system/outbox/failed üzerinden yeniden denenebilir.",
+                        settings.MaxAttempts, message.Id, message.Type);
             }
         }
 
@@ -63,6 +69,39 @@ public sealed class OutboxProcessor(
             await db.SaveChangesAsync(cancellationToken);
 
         return processed;
+    }
+
+    /// <summary>Saklama süresini aşmış, başarıyla işlenmiş mesajları siler.</summary>
+    /// <returns>Silinen mesaj sayısı.</returns>
+    public Task<int> CleanupAsync(CancellationToken cancellationToken = default)
+    {
+        var threshold = timeProvider.GetUtcNow().UtcDateTime.AddDays(-Math.Max(0, options.Value.RetentionDays));
+        return db.OutboxMessages
+            .Where(m => m.ProcessedOnUtc != null && m.ProcessedOnUtc < threshold)
+            .ExecuteDeleteAsync(cancellationToken);
+    }
+
+    /// <summary>Deneme hakkı bitmiş (kalıcı başarısız) mesajlar.</summary>
+    public async Task<IReadOnlyList<OutboxMessage>> GetFailedAsync(CancellationToken cancellationToken = default)
+    {
+        var max = options.Value.MaxAttempts;
+        return await db.OutboxMessages.AsNoTracking()
+            .Where(m => m.ProcessedOnUtc == null && m.Attempts >= max)
+            .OrderBy(m => m.OccurredOnUtc)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Başarısız bir mesajın deneme sayacını sıfırlar; bir sonraki turda yeniden işlenir.</summary>
+    public async Task<bool> RetryAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var message = await db.OutboxMessages.FirstOrDefaultAsync(m => m.Id == id && m.ProcessedOnUtc == null, cancellationToken);
+        if (message is null)
+            return false;
+
+        message.Attempts = 0;
+        message.Error = null;
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     private async Task DispatchAsync(IDomainEvent domainEvent, CancellationToken cancellationToken)
@@ -90,6 +129,8 @@ public sealed class OutboxBackgroundService(
         }
 
         var interval = TimeSpan.FromMilliseconds(Math.Max(100, options.Value.PollingIntervalMs));
+        var cleanupInterval = TimeSpan.FromMinutes(Math.Max(1, options.Value.CleanupIntervalMinutes));
+        var lastCleanup = DateTime.MinValue;
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -98,6 +139,14 @@ public sealed class OutboxBackgroundService(
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var processor = scope.ServiceProvider.GetRequiredService<OutboxProcessor>();
                 await processor.ProcessPendingAsync(stoppingToken);
+
+                if (DateTime.UtcNow - lastCleanup >= cleanupInterval)
+                {
+                    var deleted = await processor.CleanupAsync(stoppingToken);
+                    if (deleted > 0)
+                        logger.LogInformation("Outbox temizliği: {Count} eski mesaj silindi", deleted);
+                    lastCleanup = DateTime.UtcNow;
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

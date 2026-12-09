@@ -22,20 +22,38 @@ import {
   StockMovementDto,
   GetStockMovementsParams,
   StockAlertDto,
+  StockSummaryDto,
   PagedResult,
   IdResponse,
   ProblemDetails,
+  LoginResult,
+  UserDto,
+  CreateUserRequest,
+  UpdateUserRequest,
+  BackupInfo,
+  FailedOutboxMessageDto,
+  HealthReport,
 } from '../types/api';
 
-const USER_STORAGE_KEY = 'stok_yonetim_current_user';
+// ==========================================
+// Oturum (JWT) yönetimi
+// ==========================================
 
-export function getCurrentUserName(): string {
-  return localStorage.getItem(USER_STORAGE_KEY) || 'admin';
+const TOKEN_STORAGE_KEY = 'stok_yonetim_token';
+
+/** Oturum düştüğünde (401) veya şifre değişikliği gerektiğinde (403) yayınlanan olaylar. */
+export const AUTH_EVENTS = {
+  unauthorized: 'stok:auth-unauthorized',
+  passwordChangeRequired: 'stok:auth-password-change-required',
+} as const;
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
 }
 
-export function setCurrentUserName(userName: string): void {
-  const trimmed = userName.trim() || 'admin';
-  localStorage.setItem(USER_STORAGE_KEY, trimmed);
+export function setToken(token: string | null): void {
+  if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  else localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
 export class ApiError extends Error {
@@ -66,7 +84,7 @@ export class ApiError extends Error {
   }
 }
 
-function buildQuery(params?: Record<string, unknown>): string {
+export function buildQuery(params?: Record<string, unknown>): string {
   if (!params) return '';
   const searchParams = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -80,7 +98,10 @@ function buildQuery(params?: Record<string, unknown>): string {
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
-  headers.set('X-User-Name', getCurrentUserName());
+  const token = getToken();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -101,7 +122,15 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
         detail: `HTTP ${response.status} hatası oluştu.`,
       };
     }
-    throw new ApiError(problem, response.status);
+    const error = new ApiError(problem, response.status);
+    // Giriş isteğinin kendi 401'i oturumu kapatmamalı; diğer 401'ler oturumun düştüğünü gösterir.
+    if (response.status === 401 && !path.includes('/api/auth/login')) {
+      window.dispatchEvent(new CustomEvent(AUTH_EVENTS.unauthorized));
+    }
+    if (response.status === 403 && error.code === 'Auth.PasswordChangeRequired') {
+      window.dispatchEvent(new CustomEvent(AUTH_EVENTS.passwordChangeRequired));
+    }
+    throw error;
   }
 
   if (response.status === 204) {
@@ -120,14 +149,59 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 // ==========================================
 
 export const healthApi = {
+  /** API ve veritabanı erişilebilir mi? (Degraded = çalışıyor ama uyarı var.) */
   check: async (): Promise<boolean> => {
     try {
-      const text = await request<string>('/health');
-      return text.trim().toLowerCase() === 'healthy';
+      const report = await request<HealthReport>('/health');
+      return report.status !== 'Unhealthy';
     } catch {
       return false;
     }
   },
+  report: () => request<HealthReport>('/health'),
+};
+
+// ==========================================
+// Auth & Users API (/api/auth, /api/users)
+// ==========================================
+
+export const authApi = {
+  login: (userName: string, password: string) =>
+    request<LoginResult>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ userName, password }),
+    }),
+
+  me: () => request<UserDto>('/api/auth/me'),
+
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<LoginResult>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+};
+
+export const usersApi = {
+  getAll: () => request<UserDto[]>('/api/users'),
+
+  create: (data: CreateUserRequest) =>
+    request<IdResponse>('/api/users', { method: 'POST', body: JSON.stringify(data) }),
+
+  update: (id: string, data: UpdateUserRequest) =>
+    request<void>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+
+  resetPassword: (id: string, newPassword: string) =>
+    request<void>(`/api/users/${id}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ newPassword }),
+    }),
+};
+
+export const systemApi = {
+  getBackups: () => request<BackupInfo[]>('/api/system/backups'),
+  createBackup: () => request<BackupInfo>('/api/system/backups', { method: 'POST' }),
+  getFailedOutbox: () => request<FailedOutboxMessageDto[]>('/api/system/outbox/failed'),
+  retryOutbox: (id: string) => request<void>(`/api/system/outbox/${id}/retry`, { method: 'POST' }),
 };
 
 // ==========================================
@@ -195,7 +269,7 @@ export const productsApi = {
     }),
 
   delete: (id: string) =>
-    request<void>(`/api/products/${id}/delete`.replace('/delete', ''), {
+    request<void>(`/api/products/${id}`, {
       method: 'DELETE',
     }),
 };
@@ -307,6 +381,9 @@ export const stockApi = {
     request<PagedResult<StockMovementDto>>(
       `/api/stock/movements${buildQuery(params as Record<string, unknown>)}`
     ),
+
+  /** Dashboard için toplam değer, depo bazında özet ve kritik bakiye sayısı. */
+  getSummary: () => request<StockSummaryDto>('/api/stock/summary'),
 };
 
 // ==========================================
@@ -314,8 +391,11 @@ export const stockApi = {
 // ==========================================
 
 export const stockAlertsApi = {
-  getAll: (onlyOpen: boolean = true) =>
-    request<StockAlertDto[]>(`/api/stock-alerts${buildQuery({ onlyOpen })}`),
+  getAll: (onlyOpen: boolean = true, page: number = 1, pageSize: number = 50) =>
+    request<PagedResult<StockAlertDto>>(`/api/stock-alerts${buildQuery({ onlyOpen, page, pageSize })}`),
+
+  /** Açık uyarı sayısı (yalnızca sayaç için; tek kayıt çeker). */
+  countOpen: async () => (await stockAlertsApi.getAll(true, 1, 1)).totalCount,
 
   acknowledge: (id: string) =>
     request<void>(`/api/stock-alerts/${id}/acknowledge`, {

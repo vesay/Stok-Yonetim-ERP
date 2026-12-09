@@ -22,6 +22,7 @@ internal sealed class StockDocumentConfiguration : IEntityTypeConfiguration<Stoc
         builder.Property(d => d.CreatedBy).HasMaxLength(100);
         builder.Property(d => d.UpdatedBy).HasMaxLength(100);
         builder.Ignore(d => d.IsDraft);
+        builder.Property(d => d.Version).IsConcurrencyToken();
 
         builder.HasMany(d => d.Lines)
             .WithOne()
@@ -81,6 +82,7 @@ internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<Stoc
 
         builder.HasIndex(m => new { m.ProductId, m.WarehouseId, m.OccurredAtUtc });
         builder.HasIndex(m => m.StockDocumentId);
+        builder.HasIndex(m => m.DocumentDate);
     }
 }
 

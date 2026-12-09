@@ -1,0 +1,17 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/logs/
+**/backups/
+src/StokYonetim.Api/wwwroot/
+tests/
+.git/
+.vs/
+.vscode/
+.idea/
+*.user
+.env

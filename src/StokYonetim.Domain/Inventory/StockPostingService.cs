@@ -45,8 +45,9 @@ public sealed class StockPostingService
                     break;
 
                 case StockDocumentType.Count:
+                    // Fark, sayım anındaki sistem miktarına göre hesaplanır ve güncel bakiyeye uygulanır.
                     var balance = context.GetOrCreateBalance(product.Id, document.WarehouseId);
-                    var difference = line.Quantity - balance.Quantity;
+                    var difference = line.Quantity - (line.SystemQuantity ?? balance.Quantity);
                     if (difference > 0)
                         posting.In(product, document.WarehouseId, difference, balance.AverageCost); // sayım fazlası
                     else if (difference < 0)
@@ -97,6 +98,13 @@ public sealed class StockPostingService
 
             if (movement.Direction == MovementDirection.In)
             {
+                // Girişten sonra aynı ürün/depoda başka hareket olduysa ortalama maliyet artık
+                // kesin olarak geri hesaplanamaz; bu durumda iptal yerine düzeltme fişi kesilmelidir.
+                if (balance.LastMovementAtUtc > movement.OccurredAtUtc)
+                    throw new DomainException(InventoryErrors.LaterMovementsExist,
+                        $"Fiş iptal edilemez: {product?.Sku.Value ?? movement.ProductId.ToString()} ürününün bu depoda " +
+                        "fişten sonra başka hareketleri var. Önce sonraki fişleri iptal edin veya bir düzeltme (çıkış) fişi kesin.");
+
                 if (!balance.HasEnough(movement.Quantity))
                     throw InsufficientStock(product, movement.Quantity, balance,
                         "Fiş iptal edilemez; giriş yapılan stokun bir kısmı kullanılmış.");
