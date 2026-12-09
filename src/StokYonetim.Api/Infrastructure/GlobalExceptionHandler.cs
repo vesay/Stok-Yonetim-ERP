@@ -25,6 +25,7 @@ internal sealed class GlobalExceptionHandler(
                 Title = "Doğrulama hatası",
                 Detail = ex.Message
             },
+            AuthenticationFailedException ex => Create(StatusCodes.Status401Unauthorized, "Kimlik doğrulama başarısız", ex.Message),
             NotFoundException ex => Create(StatusCodes.Status404NotFound, "Kayıt bulunamadı", ex.Message),
             ConflictException ex => Create(StatusCodes.Status409Conflict, "Çakışma", ex.Message),
             DomainException ex => Create(StatusCodes.Status422UnprocessableEntity, "İş kuralı ihlali", ex.Message, ex.Code),

@@ -31,6 +31,12 @@ public sealed class StockDocument : AuditableAggregateRoot<Guid>
     public DateTime? CancelledAtUtc { get; private set; }
     public string? CancellationReason { get; private set; }
 
+    /// <summary>
+    /// İyimser eşzamanlılık sürümü. Fişteki her değişiklikte artar; aynı fişi aynı anda
+    /// değiştirmeye çalışan ikinci işlem (örn. eşzamanlı onay + iptal) reddedilir.
+    /// </summary>
+    public int Version { get; private set; }
+
     public IReadOnlyCollection<StockDocumentLine> Lines => _lines.AsReadOnly();
 
     private StockDocument() { }
@@ -85,9 +91,11 @@ public sealed class StockDocument : AuditableAggregateRoot<Guid>
         DocumentDate = documentDate.Date;
         Description = Guard.Optional(description, DescriptionMaxLength, InventoryErrors.InvalidDescription,
             $"Fiş açıklaması en fazla {DescriptionMaxLength} karakter olabilir.");
+        Touch();
     }
 
-    public StockDocumentLine AddLine(Guid productId, decimal quantity, decimal? unitCost = null)
+    /// <param name="systemQuantity">Sayım fişlerinde sayım anındaki sistem miktarı; diğer türlerde yok sayılır.</param>
+    public StockDocumentLine AddLine(Guid productId, decimal quantity, decimal? unitCost = null, decimal? systemQuantity = null)
     {
         EnsureDraft();
         Guard.NotEmpty(productId, InventoryErrors.ProductNotFound, "Satır için ürün seçilmelidir.");
@@ -97,23 +105,26 @@ public sealed class StockDocument : AuditableAggregateRoot<Guid>
                 "Aynı ürün bir fişte birden fazla satırda yer alamaz; mevcut satırın miktarını güncelleyin.");
 
         var (validQuantity, validCost) = ValidateLine(quantity, unitCost);
-        var line = new StockDocumentLine(Id, productId, validQuantity, validCost);
+        var line = new StockDocumentLine(Id, productId, validQuantity, validCost, CountSnapshot(systemQuantity));
         _lines.Add(line);
+        Touch();
         return line;
     }
 
-    public void UpdateLine(Guid lineId, decimal quantity, decimal? unitCost = null)
+    public void UpdateLine(Guid lineId, decimal quantity, decimal? unitCost = null, decimal? systemQuantity = null)
     {
         EnsureDraft();
         var line = FindLine(lineId);
         var (validQuantity, validCost) = ValidateLine(quantity, unitCost);
-        line.Change(validQuantity, validCost);
+        line.Change(validQuantity, validCost, CountSnapshot(systemQuantity) ?? line.SystemQuantity);
+        Touch();
     }
 
     public void RemoveLine(Guid lineId)
     {
         EnsureDraft();
         _lines.Remove(FindLine(lineId));
+        Touch();
     }
 
     /// <summary>Fişin onaylanabilir durumda olduğunu doğrular.</summary>
@@ -130,6 +141,7 @@ public sealed class StockDocument : AuditableAggregateRoot<Guid>
         EnsureCanBeApproved();
         Status = StockDocumentStatus.Approved;
         ApprovedAtUtc = utcNow;
+        Touch();
         RaiseDomainEvent(new StockDocumentApprovedEvent(Id, DocumentNumber, Type));
     }
 
@@ -142,7 +154,17 @@ public sealed class StockDocument : AuditableAggregateRoot<Guid>
         Status = StockDocumentStatus.Cancelled;
         CancelledAtUtc = utcNow;
         CancellationReason = Guard.NotEmpty(reason, InventoryErrors.InvalidDescription, "İptal nedeni boş olamaz.", DescriptionMaxLength);
+        Touch();
         RaiseDomainEvent(new StockDocumentCancelledEvent(Id, DocumentNumber, wasApproved, CancellationReason));
+    }
+
+    private decimal? CountSnapshot(decimal? systemQuantity)
+    {
+        if (Type != StockDocumentType.Count || systemQuantity is null)
+            return null;
+        if (systemQuantity < 0)
+            throw new DomainException(InventoryErrors.InvalidQuantity, "Sistem miktarı negatif olamaz.");
+        return systemQuantity;
     }
 
     private (decimal Quantity, decimal? UnitCost) ValidateLine(decimal quantity, decimal? unitCost)
@@ -173,6 +195,8 @@ public sealed class StockDocument : AuditableAggregateRoot<Guid>
     private StockDocumentLine FindLine(Guid lineId) =>
         _lines.FirstOrDefault(l => l.Id == lineId)
         ?? throw new DomainException(InventoryErrors.LineNotFound, "Fiş satırı bulunamadı.");
+
+    private void Touch() => Version++;
 
     private void EnsureDraft()
     {

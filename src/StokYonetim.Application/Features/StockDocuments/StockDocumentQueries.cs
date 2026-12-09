@@ -28,7 +28,8 @@ public sealed record StockDocumentLineDto(
     UnitOfMeasure? Unit,
     decimal Quantity,
     decimal? UnitCost,
-    decimal? LineTotal);
+    decimal? LineTotal,
+    decimal? SystemQuantity);
 
 public sealed record StockDocumentDto(
     Guid Id,
@@ -117,7 +118,8 @@ internal sealed class GetStockDocumentByIdHandler(IReadDbContext db) : IQueryHan
                 products.TryGetValue(l.ProductId, out var p);
                 return new StockDocumentLineDto(
                     l.Id, l.ProductId, p?.Sku, p?.Name, p?.Unit, l.Quantity, l.UnitCost,
-                    l.UnitCost is { } cost ? Math.Round(cost * l.Quantity, 2, MidpointRounding.AwayFromZero) : null);
+                    l.UnitCost is { } cost ? Math.Round(cost * l.Quantity, 2, MidpointRounding.AwayFromZero) : null,
+                    l.SystemQuantity);
             })
             .OrderBy(l => l.Sku)
             .ToList();

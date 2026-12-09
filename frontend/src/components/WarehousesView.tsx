@@ -21,9 +21,11 @@ import {
   formatUnitCost,
 } from '../utils/formatters';
 import { useToast } from './ToastContext';
+import { useAuth } from '../auth/AuthContext';
 
 export const WarehousesView: React.FC = () => {
   const { showSuccess, showError } = useToast();
+  const { can } = useAuth();
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
   const [includeInactive, setIncludeInactive] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -82,7 +84,7 @@ export const WarehousesView: React.FC = () => {
     setInspectWarehouse(w);
     setInspectLoading(true);
     try {
-      const report = await stockApi.getBalances({ warehouseId: w.id });
+      const report = await stockApi.getBalances({ warehouseId: w.id, pageSize: 200 });
       setWarehouseReport(report);
     } catch (err) {
       showError(err);
@@ -184,6 +186,7 @@ export const WarehousesView: React.FC = () => {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
+          {can('edit') && (
           <button
             onClick={openCreateModal}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-colors"
@@ -191,6 +194,7 @@ export const WarehousesView: React.FC = () => {
             <Plus className="w-4 h-4" />
             Yeni Depo Tanımla
           </button>
+          )}
         </div>
       </div>
 
@@ -224,6 +228,7 @@ export const WarehousesView: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-1">
+                    {can('edit') && (
                     <button
                       onClick={() => openEditModal(w)}
                       className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
@@ -231,6 +236,8 @@ export const WarehousesView: React.FC = () => {
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
+                    )}
+                    {can('approve') && (
                     <button
                       onClick={() => handleToggleStatus(w)}
                       className={`p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 ${
@@ -240,6 +247,8 @@ export const WarehousesView: React.FC = () => {
                     >
                       <Power className="w-4 h-4" />
                     </button>
+                    )}
+                    {can('approve') && (
                     <button
                       onClick={() => handleDelete(w)}
                       className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-400"
@@ -247,6 +256,7 @@ export const WarehousesView: React.FC = () => {
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
+                    )}
                   </div>
                 </div>
 
@@ -399,7 +409,7 @@ export const WarehousesView: React.FC = () => {
               <div className="space-y-4 mt-4">
                 <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-xs">
                   <span>
-                    Toplam Çeşit: <strong>{warehouseReport.items.length} SKU</strong>
+                    Toplam Çeşit: <strong>{warehouseReport.totalCount} SKU</strong>
                   </span>
                   <span>
                     Toplam Birim: <strong>{formatQuantity(warehouseReport.totalQuantity)}</strong>
@@ -445,6 +455,11 @@ export const WarehousesView: React.FC = () => {
                       ))}
                     </tbody>
                   </table>
+                  {warehouseReport.totalCount > warehouseReport.items.length && (
+                    <div className="p-2.5 text-[11px] text-slate-500 border-t border-slate-200 dark:border-slate-800">
+                      İlk {warehouseReport.items.length} kayıt gösteriliyor. Tamamı için “Stok Bakiyeleri” ekranında bu depoyu filtreleyin.
+                    </div>
+                  )}
                 </div>
               </div>
             )}

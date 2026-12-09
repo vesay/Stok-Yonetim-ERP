@@ -17,3 +17,6 @@ public sealed class RequestValidationException(IDictionary<string, string[]> err
 {
     public IDictionary<string, string[]> Errors { get; } = errors;
 }
+
+/// <summary>Kimlik doğrulama başarısız (HTTP 401).</summary>
+public sealed class AuthenticationFailedException(string message) : Exception(message);

@@ -127,14 +127,14 @@ internal sealed class StockBalanceRepository(AppDbContext db) : IStockBalanceRep
         return candidates.Where(b => keySet.Contains((b.ProductId, b.WarehouseId))).ToList();
     }
 
-    // SQLite, decimal karşılaştırmasını sunucu tarafında yapamadığı için miktarlar bellekte değerlendirilir.
-    public async Task<bool> HasStockInWarehouseAsync(Guid warehouseId, CancellationToken cancellationToken = default) =>
-        (await db.StockBalances.Where(b => b.WarehouseId == warehouseId).Select(b => b.Quantity).ToListAsync(cancellationToken))
-        .Any(q => q > 0);
+    public async Task<IReadOnlyList<StockBalance>> GetByProductAsync(Guid productId, CancellationToken cancellationToken = default) =>
+        await db.StockBalances.Where(b => b.ProductId == productId).ToListAsync(cancellationToken);
 
-    public async Task<bool> HasStockForProductAsync(Guid productId, CancellationToken cancellationToken = default) =>
-        (await db.StockBalances.Where(b => b.ProductId == productId).Select(b => b.Quantity).ToListAsync(cancellationToken))
-        .Any(q => q > 0);
+    public Task<bool> HasStockInWarehouseAsync(Guid warehouseId, CancellationToken cancellationToken = default) =>
+        db.StockBalances.AnyAsync(b => b.WarehouseId == warehouseId && b.Quantity > 0m, cancellationToken);
+
+    public Task<bool> HasStockForProductAsync(Guid productId, CancellationToken cancellationToken = default) =>
+        db.StockBalances.AnyAsync(b => b.ProductId == productId && b.Quantity > 0m, cancellationToken);
 
     public void AddRange(IEnumerable<StockBalance> balances) => db.StockBalances.AddRange(balances);
 }
@@ -159,4 +159,20 @@ internal sealed class StockAlertRepository(AppDbContext db) : IStockAlertReposit
         db.StockAlerts.AnyAsync(a => a.SourceEventId == sourceEventId, cancellationToken);
 
     public void Add(StockAlert alert) => db.StockAlerts.Add(alert);
+}
+
+internal sealed class UserRepository(AppDbContext db) : StokYonetim.Domain.Users.IUserRepository
+{
+    public Task<StokYonetim.Domain.Users.User?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        db.Users.FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
+
+    public Task<StokYonetim.Domain.Users.User?> GetByUserNameAsync(string normalizedUserName, CancellationToken cancellationToken = default) =>
+        db.Users.FirstOrDefaultAsync(u => u.UserName == normalizedUserName, cancellationToken);
+
+    public Task<bool> AnyAsync(CancellationToken cancellationToken = default) => db.Users.AnyAsync(cancellationToken);
+
+    public Task<int> CountActiveAdminsAsync(CancellationToken cancellationToken = default) =>
+        db.Users.CountAsync(u => u.IsActive && u.Role == StokYonetim.Domain.Users.UserRole.Admin, cancellationToken);
+
+    public void Add(StokYonetim.Domain.Users.User user) => db.Users.Add(user);
 }

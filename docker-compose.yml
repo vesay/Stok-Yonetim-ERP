@@ -1,0 +1,20 @@
+# Kullanım:
+#   1) .env.example dosyasını .env olarak kopyalayın ve değerleri doldurun.
+#   2) docker compose up -d --build
+#   3) http://localhost:8080 adresinden giriş yapın (kullanıcı: admin, şifre: .env'deki ADMIN_PASSWORD).
+services:
+  stokyonetim:
+    build: .
+    image: stokyonetim:latest
+    ports:
+      - "8080:8080"
+    environment:
+      Jwt__Key: ${JWT_KEY:?JWT_KEY .env dosyasında tanımlanmalı (en az 32 karakter)}
+      Bootstrap__AdminPassword: ${ADMIN_PASSWORD:?ADMIN_PASSWORD .env dosyasında tanımlanmalı}
+      Https__Redirect: "false"
+    volumes:
+      - stokyonetim-data:/data
+    restart: unless-stopped
+
+volumes:
+  stokyonetim-data:

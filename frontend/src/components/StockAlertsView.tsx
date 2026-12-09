@@ -11,6 +11,7 @@ import { stockAlertsApi } from '../services/api';
 import { StockAlertDto } from '../types/api';
 import { formatDateTime, formatQuantity } from '../utils/formatters';
 import { useToast } from './ToastContext';
+import { useAuth } from '../auth/AuthContext';
 
 interface StockAlertsViewProps {
   onAlertsChanged?: () => void;
@@ -20,22 +21,28 @@ export const StockAlertsView: React.FC<StockAlertsViewProps> = ({
   onAlertsChanged,
 }) => {
   const { showSuccess, showError } = useToast();
+  const { can } = useAuth();
   const [alerts, setAlerts] = useState<StockAlertDto[]>([]);
   const [onlyOpen, setOnlyOpen] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
 
   const loadAlerts = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await stockAlertsApi.getAll(onlyOpen);
-      setAlerts(data);
+      const data = await stockAlertsApi.getAll(onlyOpen, page, 50);
+      setAlerts(data.items);
+      setTotalPages(data.totalPages);
+      setTotalCount(data.totalCount);
     } catch (err) {
       showError(err, 'Kritik stok uyarıları yüklenemedi');
     } finally {
       setLoading(false);
     }
-  }, [onlyOpen, showError]);
+  }, [onlyOpen, page, showError]);
 
   useEffect(() => {
     loadAlerts();
@@ -75,7 +82,7 @@ export const StockAlertsView: React.FC<StockAlertsViewProps> = ({
         <div className="flex items-center gap-3">
           <div className="inline-flex rounded-xl p-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
             <button
-              onClick={() => setOnlyOpen(true)}
+              onClick={() => { setOnlyOpen(true); setPage(1); }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 onlyOpen
                   ? 'bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 shadow-sm'
@@ -85,7 +92,7 @@ export const StockAlertsView: React.FC<StockAlertsViewProps> = ({
               Açık Uyarılar
             </button>
             <button
-              onClick={() => setOnlyOpen(false)}
+              onClick={() => { setOnlyOpen(false); setPage(1); }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 !onlyOpen
                   ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
@@ -185,7 +192,7 @@ export const StockAlertsView: React.FC<StockAlertsViewProps> = ({
                       )}
                     </td>
                     <td className="py-3 pl-3 text-right">
-                      {!a.isAcknowledged && (
+                      {!a.isAcknowledged && can('edit') && (
                         <button
                           onClick={() => handleAcknowledge(a)}
                           disabled={busyId === a.id}
@@ -200,6 +207,16 @@ export const StockAlertsView: React.FC<StockAlertsViewProps> = ({
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between pt-4 mt-4 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+            <span>Toplam <strong>{totalCount}</strong> uyarı (Sayfa {page} / {totalPages})</span>
+            <div className="flex gap-1.5">
+              <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">Önceki</button>
+              <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">Sonraki</button>
+            </div>
           </div>
         )}
       </div>

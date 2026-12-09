@@ -13,6 +13,9 @@ public interface IStockBalanceRepository
         IEnumerable<(Guid ProductId, Guid WarehouseId)> keys,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Ürünün tüm depolardaki bakiyelerini (değişiklik takibiyle) yükler.</summary>
+    Task<IReadOnlyList<StockBalance>> GetByProductAsync(Guid productId, CancellationToken cancellationToken = default);
+
     Task<bool> HasStockInWarehouseAsync(Guid warehouseId, CancellationToken cancellationToken = default);
     Task<bool> HasStockForProductAsync(Guid productId, CancellationToken cancellationToken = default);
     void AddRange(IEnumerable<StockBalance> balances);

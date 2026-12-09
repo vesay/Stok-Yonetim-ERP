@@ -1,29 +1,25 @@
+using System.IdentityModel.Tokens.Jwt;
 using StokYonetim.Application.Abstractions;
 
 namespace StokYonetim.Api.Infrastructure;
 
 /// <summary>
-/// Kimlik doğrulama henüz yok: kullanıcı adı "X-User-Name" başlığından okunur, yoksa "system" kullanılır.
-/// JWT eklendiğinde yalnızca bu sınıf değişecek (HttpContext.User.Identity.Name).
+/// İsteği yapan kullanıcıyı doğrulanmış JWT token'ından okur. İstemcinin gönderdiği başlıklara
+/// güvenilmez; token yoksa (arka plan işleri) kullanıcı "system" olarak kaydedilir.
 /// </summary>
 internal sealed class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 {
-    public const string HeaderName = "X-User-Name";
     private const string SystemUser = "system";
 
     public string? UserName
     {
         get
         {
-            var context = accessor.HttpContext;
-            if (context is null)
-                return SystemUser;
-
-            if (context.User.Identity is { IsAuthenticated: true, Name: { Length: > 0 } name })
-                return name;
-
-            var header = context.Request.Headers[HeaderName].ToString();
-            return string.IsNullOrWhiteSpace(header) ? SystemUser : header.Trim()[..Math.Min(header.Trim().Length, 100)];
+            var user = accessor.HttpContext?.User;
+            return user?.Identity is { IsAuthenticated: true, Name: { Length: > 0 } name } ? name : SystemUser;
         }
     }
+
+    public Guid? UserId =>
+        Guid.TryParse(accessor.HttpContext?.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var id) ? id : null;
 }

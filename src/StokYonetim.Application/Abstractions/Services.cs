@@ -7,10 +7,25 @@ using StokYonetim.Domain.Warehouses;
 
 namespace StokYonetim.Application.Abstractions;
 
-/// <summary>İsteği yapan kullanıcı. Kimlik doğrulama eklendiğinde token'dan doldurulacak.</summary>
+/// <summary>İsteği yapan kullanıcı; JWT token'ındaki bilgilerden doldurulur.</summary>
 public interface ICurrentUser
 {
+    /// <summary>Giriş yapılmamışsa (arka plan işleri) "system".</summary>
     string? UserName { get; }
+    Guid? UserId { get; }
+}
+
+/// <summary>Şifre hash'leme (PBKDF2). Düz metin şifre hiçbir yerde saklanmaz.</summary>
+public interface IPasswordHasher
+{
+    string Hash(string password);
+    bool Verify(string hash, string password);
+}
+
+/// <summary>Kullanıcı için erişim token'ı (JWT) üretir.</summary>
+public interface ITokenService
+{
+    (string Token, DateTime ExpiresAtUtc) CreateToken(Domain.Users.User user);
 }
 
 /// <summary>Fiş türüne göre sıralı fiş numarası üretir (örn: GRS-20261111-0001).</summary>
@@ -32,6 +47,7 @@ public interface IReadDbContext
     IQueryable<StockBalance> StockBalances { get; }
     IQueryable<StockMovement> StockMovements { get; }
     IQueryable<StockAlert> StockAlerts { get; }
+    IQueryable<Domain.Users.User> Users { get; }
 }
 
 /// <summary>Outbox'tan okunan domain event'leri işleyen handler'lar.</summary>

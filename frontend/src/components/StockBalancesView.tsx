@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   BarChart3,
   RefreshCw,
@@ -6,20 +6,14 @@ import {
   CheckCircle2,
   Download,
   TrendingUp,
-  Layers,
 } from 'lucide-react';
-import {
-  stockApi,
-  warehousesApi,
-  productsApi,
-  categoriesApi,
-} from '../services/api';
-import {
-  StockBalanceReportDto,
-  WarehouseDto,
-  ProductListItemDto,
-  CategoryDto,
-} from '../types/api';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { stockApi, warehousesApi, categoriesApi } from '../services/api';
+import { StockBalanceReportDto, WarehouseDto, ProductListItemDto, CategoryDto, UNIT_LABELS } from '../types/api';
+import { ProductPicker } from './common/ProductPicker';
+import { downloadCsv, fetchAllPages } from '../utils/csv';
+
+const PAGE_SIZE = 50;
 import {
   formatCurrency,
   formatUnitCost,
@@ -34,94 +28,82 @@ export const StockBalancesView: React.FC = () => {
     items: [],
     totalQuantity: 0,
     totalValue: 0,
+    page: 1,
+    pageSize: PAGE_SIZE,
+    totalCount: 0,
   });
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
-  const [products, setProducts] = useState<ProductListItemDto[]>([]);
   const [categories, setCategories] = useState<CategoryDto[]>([]);
 
   const [warehouseId, setWarehouseId] = useState('');
-  const [productId, setProductId] = useState('');
+  const [product, setProduct] = useState<ProductListItemDto | null>(null);
+  const productId = product?.id ?? '';
+  const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
   const [categoryId, setCategoryId] = useState('');
   const [onlyInStock, setOnlyInStock] = useState(false);
   const [onlyBelowMinimum, setOnlyBelowMinimum] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const filters = useMemo(
+    () => ({
+      warehouseId: warehouseId || undefined,
+      productId: productId || undefined,
+      categoryId: categoryId || undefined,
+      onlyInStock,
+      onlyBelowMinimum,
+    }),
+    [warehouseId, productId, categoryId, onlyInStock, onlyBelowMinimum]
+  );
+
+  // Filtre değişince ilk sayfaya dön.
+  useEffect(() => {
+    setPage(1);
+  }, [warehouseId, productId, categoryId, onlyInStock, onlyBelowMinimum]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [reportRes, whRes, prodRes, catRes] = await Promise.all([
-        stockApi.getBalances({
-          warehouseId: warehouseId || undefined,
-          productId: productId || undefined,
-          categoryId: categoryId || undefined,
-          onlyInStock,
-          onlyBelowMinimum,
-        }),
+      const [reportRes, whRes, catRes] = await Promise.all([
+        stockApi.getBalances({ ...filters, page, pageSize: PAGE_SIZE }),
         warehousesApi.getAll(true),
-        productsApi.getAll({ page: 1, pageSize: 200 }),
         categoriesApi.getAll(),
       ]);
       setReport(reportRes);
       setWarehouses(whRes);
-      setProducts(prodRes.items);
       setCategories(catRes);
     } catch (err) {
       showError(err, 'Stok bakiye raporu yüklenemedi');
     } finally {
       setLoading(false);
     }
-  }, [
-    warehouseId,
-    productId,
-    categoryId,
-    onlyInStock,
-    onlyBelowMinimum,
-    showError,
-  ]);
+  }, [filters, page, showError]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const exportCsv = () => {
-    const headers = [
-      'SKU',
-      'Urun Adi',
-      'Birim',
-      'Depo Kodu',
-      'Depo Adi',
-      'Miktar',
-      'Agirlikli Ort. Maliyet (TRY)',
-      'Toplam Deger (TRY)',
-      'Kritik Stok Seviyesi',
-      'Kritik Durum',
-    ];
-    const rows = report.items.map((i) => [
-      i.sku,
-      `"${i.productName.replace(/"/g, '""')}"`,
-      i.unit,
-      i.warehouseCode,
-      `"${i.warehouseName.replace(/"/g, '""')}"`,
-      i.quantity,
-      i.averageCost,
-      i.totalValue,
-      i.minimumStockLevel,
-      i.isBelowMinimum ? 'KRITIK' : 'NORMAL',
-    ]);
-    const csvContent =
-      'data:text/csv;charset=utf-8,\uFEFF' +
-      [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute(
-      'download',
-      `stok_bakiye_raporu_${new Date().toISOString().slice(0, 10)}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  /** Sadece görünen sayfayı değil, filtreye uyan tüm satırları dışa aktarır. */
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const all = await fetchAllPages((p) => stockApi.getBalances({ ...filters, page: p, pageSize: 200 }));
+      downloadCsv(
+        `stok_bakiye_raporu_${new Date().toISOString().slice(0, 10)}.csv`,
+        ['SKU', 'Ürün Adı', 'Birim', 'Depo Kodu', 'Depo Adı', 'Miktar', 'Ağırlıklı Ort. Maliyet (TRY)', 'Toplam Değer (TRY)', 'Kritik Stok Seviyesi', 'Kritik Durum'],
+        all.map((i) => [
+          i.sku, i.productName, UNIT_LABELS[i.unit]?.short ?? i.unit, i.warehouseCode, i.warehouseName,
+          i.quantity, i.averageCost, i.totalValue, i.minimumStockLevel, i.isBelowMinimum ? 'KRİTİK' : 'NORMAL',
+        ])
+      );
+    } catch (err) {
+      showError(err, 'CSV oluşturulamadı');
+    } finally {
+      setExporting(false);
+    }
   };
+
+  const totalPages = Math.max(1, Math.ceil(report.totalCount / PAGE_SIZE));
 
   return (
     <div className="space-y-5">
@@ -158,11 +140,11 @@ export const StockBalancesView: React.FC = () => {
 
           <button
             onClick={exportCsv}
-            disabled={report.items.length === 0}
+            disabled={report.items.length === 0 || exporting}
             className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40"
           >
             <Download className="w-4 h-4" />
-            CSV İndir
+            {exporting ? 'Hazırlanıyor...' : 'CSV İndir'}
           </button>
         </div>
       </div>
@@ -196,18 +178,7 @@ export const StockBalancesView: React.FC = () => {
             ))}
           </select>
 
-          <select
-            value={productId}
-            onChange={(e) => setProductId(e.target.value)}
-            className="px-3.5 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-          >
-            <option value="">Tüm Ürünler</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                [{p.sku}] {p.name}
-              </option>
-            ))}
-          </select>
+          <ProductPicker value={product} onChange={setProduct} onlyActive={false} allowClear placeholder="Tüm ürünler (ara...)" ariaLabel="Ürün filtresi" />
 
           <div className="flex flex-col gap-1.5">
             <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer select-none">
@@ -317,6 +288,20 @@ export const StockBalancesView: React.FC = () => {
             </table>
           </div>
         )}
+
+        <div className="flex items-center justify-between pt-4 mt-4 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+          <span>
+            Toplam <strong>{report.totalCount}</strong> bakiye kaydı (Sayfa {page} / {totalPages})
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">
+              <ChevronLeft className="w-3.5 h-3.5" /> Önceki
+            </button>
+            <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">
+              Sonraki <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

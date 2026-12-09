@@ -87,6 +87,18 @@ public sealed class StockBalance : AggregateRoot<Guid>
 
     public bool HasEnough(decimal quantity) => Quantity >= quantity;
 
+    /// <summary>
+    /// Ürünün kritik stok seviyesi değiştiğinde çağrılır. Bakiye eski seviyeye göre kritik değilken
+    /// yeni seviyeye göre kritik hale geldiyse uyarı event'i üretir (stok hareketi olmadan).
+    /// </summary>
+    public void ReevaluateMinimumLevel(decimal previousMinimum, decimal newMinimum)
+    {
+        var wasBelow = previousMinimum > 0 && Quantity <= previousMinimum;
+        var isBelow = newMinimum > 0 && Quantity <= newMinimum;
+        if (isBelow && !wasBelow)
+            RaiseDomainEvent(new LowStockLevelReachedEvent(ProductId, WarehouseId, Quantity, newMinimum));
+    }
+
     private void EnsureAvailable(decimal quantity)
     {
         if (quantity > Quantity)

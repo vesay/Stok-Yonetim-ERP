@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using StokYonetim.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using StokYonetim.Application.Abstractions.Messaging;
 using StokYonetim.Application.Common;
@@ -27,6 +29,7 @@ public sealed class CategoriesController(ISender sender) : ControllerBase
     /// <summary>Yeni kategori oluşturur.</summary>
     [HttpPost]
     [ProducesResponseType<IdResponse>(StatusCodes.Status201Created)]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> Create(CreateCategoryCommand command, CancellationToken ct)
     {
         var id = await sender.Send(command, ct);
@@ -34,6 +37,7 @@ public sealed class CategoriesController(ISender sender) : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> Update(Guid id, UpdateCategoryRequest request, CancellationToken ct)
     {
         await sender.Send(new UpdateCategoryCommand(id, request.Name, request.Description, request.ParentId), ct);
@@ -42,6 +46,7 @@ public sealed class CategoriesController(ISender sender) : ControllerBase
 
     /// <summary>Kategoriyi siler (soft delete). Alt kategorisi veya ürünü olan kategori silinemez.</summary>
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = Policies.Approve)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
         await sender.Send(new DeleteCategoryCommand(id), ct);
@@ -68,6 +73,7 @@ public sealed class ProductsController(ISender sender) : ControllerBase
 
     [HttpPost]
     [ProducesResponseType<IdResponse>(StatusCodes.Status201Created)]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> Create(CreateProductCommand command, CancellationToken ct)
     {
         var id = await sender.Send(command, ct);
@@ -76,6 +82,7 @@ public sealed class ProductsController(ISender sender) : ControllerBase
 
     /// <summary>Ürün bilgilerini günceller. Stok kodu (SKU) değiştirilemez.</summary>
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> Update(Guid id, UpdateProductRequest request, CancellationToken ct)
     {
         await sender.Send(new UpdateProductCommand(id, request.Name, request.Description, request.Barcode,
@@ -84,6 +91,7 @@ public sealed class ProductsController(ISender sender) : ControllerBase
     }
 
     [HttpPost("{id:guid}/activate")]
+    [Authorize(Policy = Policies.Approve)]
     public async Task<IActionResult> Activate(Guid id, CancellationToken ct)
     {
         await sender.Send(new SetProductStatusCommand(id, true), ct);
@@ -91,6 +99,7 @@ public sealed class ProductsController(ISender sender) : ControllerBase
     }
 
     [HttpPost("{id:guid}/deactivate")]
+    [Authorize(Policy = Policies.Approve)]
     public async Task<IActionResult> Deactivate(Guid id, CancellationToken ct)
     {
         await sender.Send(new SetProductStatusCommand(id, false), ct);
@@ -99,6 +108,7 @@ public sealed class ProductsController(ISender sender) : ControllerBase
 
     /// <summary>Ürünü siler (soft delete). Stoğu olan ürün silinemez.</summary>
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = Policies.Approve)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
         await sender.Send(new DeleteProductCommand(id), ct);
@@ -130,6 +140,7 @@ public sealed class WarehousesController(ISender sender) : ControllerBase
 
     [HttpPost]
     [ProducesResponseType<IdResponse>(StatusCodes.Status201Created)]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> Create(CreateWarehouseCommand command, CancellationToken ct)
     {
         var id = await sender.Send(command, ct);
@@ -138,6 +149,7 @@ public sealed class WarehousesController(ISender sender) : ControllerBase
 
     /// <summary>Depo bilgilerini günceller. Depo kodu değiştirilemez.</summary>
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = Policies.Edit)]
     public async Task<IActionResult> Update(Guid id, UpdateWarehouseRequest request, CancellationToken ct)
     {
         await sender.Send(new UpdateWarehouseCommand(id, request.Name, request.Address), ct);
@@ -145,6 +157,7 @@ public sealed class WarehousesController(ISender sender) : ControllerBase
     }
 
     [HttpPost("{id:guid}/activate")]
+    [Authorize(Policy = Policies.Approve)]
     public async Task<IActionResult> Activate(Guid id, CancellationToken ct)
     {
         await sender.Send(new SetWarehouseStatusCommand(id, true), ct);
@@ -152,6 +165,7 @@ public sealed class WarehousesController(ISender sender) : ControllerBase
     }
 
     [HttpPost("{id:guid}/deactivate")]
+    [Authorize(Policy = Policies.Approve)]
     public async Task<IActionResult> Deactivate(Guid id, CancellationToken ct)
     {
         await sender.Send(new SetWarehouseStatusCommand(id, false), ct);
@@ -160,6 +174,7 @@ public sealed class WarehousesController(ISender sender) : ControllerBase
 
     /// <summary>Depoyu siler (soft delete). İçinde stok bulunan depo silinemez.</summary>
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = Policies.Approve)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
         await sender.Send(new DeleteWarehouseCommand(id), ct);

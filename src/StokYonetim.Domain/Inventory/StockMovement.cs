@@ -27,7 +27,11 @@ public sealed class StockMovement : Entity<Guid>
     /// <summary>Bu hareket bir iptalin ters kaydı mı?</summary>
     public bool IsReversal { get; private set; }
 
+    /// <summary>Kaydın sisteme işlendiği an (onay/iptal zamanı).</summary>
     public DateTime OccurredAtUtc { get; private set; }
+
+    /// <summary>Hareketin ait olduğu fişin belge tarihi. Tarih bazlı raporlar bu alana göre çalışır.</summary>
+    public DateTime DocumentDate { get; private set; }
 
     /// <summary>Fiş içindeki üretim sırası; iptalde hareketler bu sıranın tersiyle geri alınır.</summary>
     public int Sequence { get; private set; }
@@ -58,6 +62,7 @@ public sealed class StockMovement : Entity<Guid>
         BalanceAfter = balanceAfter.Quantity,
         AverageCostAfter = balanceAfter.AverageCost,
         IsReversal = isReversal,
-        OccurredAtUtc = utcNow
+        OccurredAtUtc = utcNow,
+        DocumentDate = document.DocumentDate
     };
 }
